@@ -77,7 +77,19 @@
     checkHotspots('Opening Interview Arena');
     check((arenaHotspot?.dataset.luLabel||'').toLowerCase().includes('interview'),'Opening hotspot has an intentional Interview Arena label');
 
-    enterArena();
+    const entryContinue=continueBtn();
+    check(!!entryContinue&&!entryContinue.disabled,'Opening Continue unlocks after narration');
+    check((entryContinue?.textContent||'').includes('Enter Interview Arena'),'Opening Continue has intentional entry label');
+    entryContinue?.click();
+    await wait(180);
+    check(state.scene===1,'Opening Continue advances via native entry');
+    // Return to opening to exercise the independent artwork entry path.
+    const entryBack=document.querySelector('[data-role="back"]');
+    entryBack?.click();
+    await wait(180);
+    check(state.scene===0,'Previous scene returns to opening');
+    await ensureNarrated();
+    document.querySelector('.image-hotspot.arena')?.click();
     await wait(180);
     check(state.scene===1,'Opening image hotspot advances into Interview Invitation');
     check(document.querySelectorAll('.lu-scene-rail').length===1,'Rail survives opening hotspot transition');
