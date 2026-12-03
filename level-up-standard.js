@@ -274,6 +274,14 @@
     }
   }
 
+  function nativeForward(){
+    if(typeof state!=='undefined'&&state.scene===0){
+      if(!Array.isArray(state.narrationDone)||!state.narrationDone.includes('entry'))return null;
+      return document.querySelector('.image-hotspot.arena');
+    }
+    return document.querySelector('.nav-btn.next');
+  }
+
   function buildRail(wrap){
     const rail=document.createElement('aside');
     rail.className='lu-scene-rail';
@@ -313,7 +321,7 @@
       }
       setTimeout(()=>syncRail(rail),0);
     });
-    const cont=add('Continue →','lu-continue',()=>safeClick(document.querySelector('.nav-btn.next')));
+    const cont=add('Continue →','lu-continue',()=>safeClick(nativeForward()));
     back.dataset.role='back';audio.dataset.role='audio';access.dataset.role='access';replay.dataset.role='replay';skip.dataset.role='skip';play.dataset.role='play';cont.dataset.role='continue';
     syncRail(rail);
     return rail;
@@ -324,7 +332,7 @@
     const v=activeVideo();
     const modal=!!document.querySelector('.modal-backdrop,.lu-control-dialog-backdrop');
     const prev=findNativeBack();
-    const next=document.querySelector('.nav-btn.next');
+    const next=nativeForward();
     const audio=rail.querySelector('[data-role="audio"]');
     const access=rail.querySelector('[data-role="access"]');
     const replay=rail.querySelector('[data-role="replay"]');
@@ -353,7 +361,7 @@
       cont.hidden=false;
       cont.disabled=!next||next.disabled||modal;
       if(next){
-        const label=(next.textContent||'Continue →').trim();
+        const label=next.classList.contains('arena')?'Enter Interview Arena →':(next.textContent||'Continue →').trim();
         cont.textContent=/return to (my journey|opportunity city)/i.test(label)?'Return to Opportunity City →':label;
       }else cont.textContent='Continue →';
     }
