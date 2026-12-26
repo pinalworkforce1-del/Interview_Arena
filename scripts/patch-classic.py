@@ -98,4 +98,17 @@ if(parent!==window&&LIVE_NONCE)liveSend('ready');else document.getElementById('m
 if "localStorage.setItem(STORAGE_KEY" in c:raise SystemExit('Classic writes a separate cache')
 (root/'classic-course.html').write_text(c)
 for name in ['classic-progress.js','classic-host.js']:shutil.copyfile(name,root/name)
+# The offline worker uses cached script paths even when the HTML is fresh.
+# New versioned paths avoid mixing an older cached native app with the new host.
+import os
+version=os.environ.get('GITHUB_SHA','local')[:12]
+h=index.read_text()
+for name in ['app.js','classic-progress.js','classic-host.js']:
+    stem=Path(name).stem
+    versioned=f'{stem}.{version}.js'
+    shutil.copyfile(root/name,root/versioned)
+    tag=f'<script src="{name}">'
+    if h.count(tag)!=1:raise SystemExit('Missing script tag: '+name)
+    h=h.replace(tag,f'<script src="{versioned}">',1)
+index.write_text(h)
 print('Built shared Interview Arena Classic and Immersive routes')
