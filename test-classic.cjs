@@ -1,0 +1,20 @@
+const assert=require('node:assert/strict');
+const P=require('./classic-progress.js');
+const fresh=()=>({scene:0,xp:0,done:[],earned:[],answers:{},flips:[],videos:[],reflection:{},narrationDone:[],complete:false,startedAt:'2026-12-01T00:00:00Z'});
+const raw={scene:11,done:Object.keys(P.activities).filter(x=>!x.startsWith('video:')),earned:['mock-interview'],xp:999999,settings:{media:false},answers:{phone:[1],email:[2],awareness:[0,1],outfit:[0,1,2],questions:[0,2],route:[1],pma:[1],shrine:[1],energy:[1],lobby:[0,1,2],one:[1],story:[0,1,2],panel:[1],virtual:[0,1,2],follow:['Thanks','Topic','Interest'],sar:['Situation','Action','Result']},reflection:{confidence:'Very confident',strength:'Practice',next:'Prepare',coach:'Review'},videos:['monster','lobbyBody','lobbyPrep','virtualEmployer']};
+assert.equal(Object.values(P.activities).reduce((a,b)=>a+b,0),530);
+let j=P.merge(fresh(),raw);
+assert.equal(j.xp,530);assert.equal(j.complete,true);assert.equal(j.done.length,25);assert.equal(j.scene,11);assert.equal(P.snapshot(j).furthest,11);
+assert.equal(P.merge(j,raw).xp,530);
+assert.equal(P.merge({...j,xp:730,earned:[...j.earned,'mock-interview']},raw).xp,730);
+assert.equal(P.mergeCloud(j,{...j,earned:[...j.earned,'mock-interview'],xp:730,mockInterview:{completed:true}}).xp,730);
+let bad=P.merge(fresh(),{...raw,answers:{...raw.answers,phone:[0]}});
+assert.equal(bad.complete,false);assert.equal(bad.done.includes('phone'),false);assert.equal(bad.done.includes('complete'),false);assert.equal(bad.xp,65); // awareness, invitation email and optional awareness video
+let old={...fresh(),scene:2,xp:50,done:['entry','phone','email'],earned:['entry','phone','email'],narrationDone:['entry','invitation'],answers:{phone:[1],email:[2]}};
+assert.equal(P.snapshot(old).scene,1);assert.equal(P.snapshot(old).xp,50);
+let partial=P.merge(old,{...raw,scene:2,done:['entry','awareness','phone','email'],videos:[]});
+assert.equal(partial.xp,75);assert.equal(partial.scene,1);assert.equal(P.snapshot(partial).furthest,3);
+let pre=P.merge(fresh(),{...raw,scene:1,done:['entry'],videos:[]});
+assert.equal(pre.scene,1);assert.equal(P.snapshot(pre).scene,1);assert.equal(pre.xp,0);
+assert.equal(P.mergeCloud({...old,earned:['entry','phone','email'],xp:50},{...old,earned:['entry','awareness'],done:['entry','awareness'],xp:25}).xp,75);
+console.log('PASS: 530-point schedule, 200-point verified credit preserved, old progress, ordering, evidence validation and no duplicate awards');

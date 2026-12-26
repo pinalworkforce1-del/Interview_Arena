@@ -122,6 +122,23 @@ jobs:
           node --check restored/dist/app.js
           node --check "restored/dist/level-up-standard.${GITHUB_SHA:0:12}.js"
 
+      - name: Build and verify shared Interview Arena Classic
+        run: |
+          python3 scripts/patch-classic.py restored/dist
+          node test-classic.cjs
+          node --check restored/dist/app.js
+          node --check restored/dist/classic-progress.js
+          node --check restored/dist/classic-host.js
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('restored/dist/classic-course.html')
+          s = p.read_text()
+          assert 'Reset playtest progress' not in s
+          assert 'levelup-ia-classic-v1' in s
+          Path('/tmp/ia-classic-child.js').write_text(s.split('<script>',1)[1].split('</script>',1)[0])
+          PY
+          node --check /tmp/ia-classic-child.js
+
       - name: Generate offline manifest
         run: |
           python3 - <<'PY'
