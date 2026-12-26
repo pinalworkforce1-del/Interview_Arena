@@ -1,0 +1,25 @@
+name: Inspect live Interview Arena contract (QA)
+on:
+  push:
+    branches: [classic-integration-qa]
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect restored public app source
+        run: |
+          cat interview-arena-source.tar.gz.part-* > /tmp/arena.tar.gz
+          mkdir /tmp/arena
+          tar -xzf /tmp/arena.tar.gz -C /tmp/arena
+          python3 - <<'PY'
+          from pathlib import Path
+          import base64
+          # App and index are already published client-side resources.
+          for name in ['app.js','index.html']:
+              data=base64.b64encode((Path('/tmp/arena/dist')/name).read_bytes()).decode()
+              for i in range(0,len(data),2000):
+                  print('PUBLIC_SOURCE:'+name+':'+data[i:i+2000])
+          PY
