@@ -1,25 +1,138 @@
-name: Inspect live Interview Arena contract (QA)
+name: Validate shared Interview Arena Classic
+
 on:
   push:
     branches: [classic-integration-qa]
+  workflow_dispatch:
+
 permissions:
   contents: read
+
+concurrency:
+  group: classic-integration-qa
+  cancel-in-progress: true
+
 jobs:
-  inspect:
+  deploy:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Inspect restored public app source
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Restore production source
         run: |
-          cat interview-arena-source.tar.gz.part-* > /tmp/arena.tar.gz
-          mkdir /tmp/arena
-          tar -xzf /tmp/arena.tar.gz -C /tmp/arena
+          cat interview-arena-source.tar.gz.part-* > interview-arena-source.tar.gz
+          mkdir restored
+          tar -xzf interview-arena-source.tar.gz -C restored
+      - name: Bind accessibility to native Interview Arena state
+        run: |
+          python3 scripts/patch-native-accessibility.py restored/dist/app.js
+          grep -q "settings:{auto:true,captions:true,reduce:false,large:false,playbackRate:1}" restored/dist/app.js
+          grep -Fq "state.settings.auto?'autoplay':''" restored/dist/app.js
+          grep -q "lu-hide-captions" restored/dist/app.js
+          grep -q "lu-reduce-motion" restored/dist/app.js
+          node --check restored/dist/app.js
+      - name: Route completed Interview Arena to Jacqueline
+        run: |
+          python3 scripts/patch-mock-interview-reuse.py level-up-standard.js
+          grep -q "ensureJacquelineInterviewEntry" level-up-standard.js
+          grep -q "live-interview-pilot.html?source=interview-arena" level-up-standard.js
+          if grep -q "LU_Discovery/mock-interview.html?mode=selfpaced" level-up-standard.js; then
+            echo "Legacy interview route still present"
+            exit 1
+          fi
+          node --check level-up-standard.js
+      - name: Apply Level Up UX Standard v3
+        run: |
+          VERSION="${GITHUB_SHA:0:12}"
+          cp level-up-standard.css "restored/dist/level-up-standard.${VERSION}.css"
+          cp level-up-standard.js "restored/dist/level-up-standard.${VERSION}.js"
+          python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          version = os.environ['GITHUB_SHA'][:12]
+          p = Path('restored/dist/index.html')
+          s = p.read_text()
+
+          # Remove any previously injected Level Up standard assets/marker before inserting this build.
+          s = re.sub(r'<meta name="level-up-standard-version" content="[^"]*">', '', s)
+          s = re.sub(r'<link rel="stylesheet" href="\./level-up-standard(?:\.[^"]+)?\.css">', '', s)
+          s = re.sub(r'<script src="\./level-up-standard(?:\.[^"]+)?\.js"></script>', '', s)
+
+          css_name = f'level-up-standard.{version}.css'
+          js_name = f'level-up-standard.{version}.js'
+          s = s.replace(
+              '</head>',
+              f'<meta name="level-up-standard-version" content="{version}"><link rel="stylesheet" href="./{css_name}"></head>'
+          )
+          s = s.replace('</body>', f'<script src="./{js_name}"></script></body>')
+          p.write_text(s)
+          PY
+          grep -q "level-up-standard.${VERSION}.css" restored/dist/index.html
+          grep -q "level-up-standard.${VERSION}.js" restored/dist/index.html
+          test -f "restored/dist/level-up-standard.${VERSION}.css"
+          test -f "restored/dist/level-up-standard.${VERSION}.js"
+      - name: Add Offline Engine
+        run: |
+          cp offline-sw.js restored/dist/offline-sw.js
+          cp offline-client.js restored/dist/offline-client.js
+          cp offline-progress.js restored/dist/offline-progress.js
           python3 - <<'PY'
           from pathlib import Path
-          import base64
-          # App and index are already published client-side resources.
-          for name in ['app.js','index.html']:
-              data=base64.b64encode((Path('/tmp/arena/dist')/name).read_bytes()).decode()
-              for i in range(0,len(data),2000):
-                  print('PUBLIC_SOURCE:'+name+':'+data[i:i+2000])
+
+          p = Path('restored/dist/index.html')
+          s = p.read_text()
+          if 'offline-client.js' not in s:
+              s = s.replace('</body>', '<script defer src="./offline-client.js"></script><script defer src="./offline-progress.js"></script></body>')
+          p.write_text(s)
+
+          app = Path('restored/dist/app.js')
+          s = app.read_text()
+          old = "function save(){state.savedAt=new Date().toISOString();localStorage.setItem(STORAGE_KEY,JSON.stringify(state));scheduleCloudSync()}"
+          new = "function save(){state.savedAt=new Date().toISOString();localStorage.setItem(STORAGE_KEY,JSON.stringify(state));window.LevelUpOfflineProgress?.save(MODULE_ID,state,{xp:state.xp,isComplete:state.complete,completedAt:state.complete?state.savedAt:null,updatedAt:state.savedAt});scheduleCloudSync()}"
+          if old not in s:
+              raise SystemExit('Interview Arena save hook signature changed; offline patch not applied')
+          s = s.replace(old, new)
+
+          old_sync = "cloud.status=res.ok?'synced':'offline'}catch{cloud.status='offline'}}"
+          new_sync = "cloud.status=res.ok?'synced':'offline';if(res.ok)window.LevelUpOfflineProgress?.markSynced(MODULE_ID)}catch{cloud.status='offline'}}"
+          if old_sync not in s:
+              raise SystemExit('Interview Arena cloud sync signature changed; markSynced patch not applied')
+          s = s.replace(old_sync, new_sync, 1)
+          app.write_text(s)
           PY
+
+      - name: Verify Level Up state + offline progress integration
+        run: |
+          grep -q "LevelUpOfflineProgress?.save(MODULE_ID" restored/dist/app.js
+          grep -q "LevelUpOfflineProgress?.markSynced(MODULE_ID" restored/dist/app.js
+          grep -q "settings:{auto:true,captions:true,reduce:false,large:false,playbackRate:1}" restored/dist/app.js
+          grep -q "function nativeSettings()" "restored/dist/level-up-standard.${GITHUB_SHA:0:12}.js"
+          grep -q "Jacqueline Live Interview" "restored/dist/level-up-standard.${GITHUB_SHA:0:12}.js"
+          if grep -q "lu-interview-auto-narration" "restored/dist/level-up-standard.${GITHUB_SHA:0:12}.js"; then
+            echo "Legacy adapter-local accessibility state is still present"
+            exit 1
+          fi
+          node --check restored/dist/app.js
+          node --check "restored/dist/level-up-standard.${GITHUB_SHA:0:12}.js"
+
+      - name: Build and verify shared Interview Arena Classic
+        run: |
+          python3 scripts/patch-classic.py restored/dist
+          node test-classic.cjs
+          node --check restored/dist/app.js
+          node --check restored/dist/classic-progress.js
+          node --check restored/dist/classic-host.js
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('restored/dist/classic-course.html')
+          s = p.read_text()
+          assert 'Reset playtest progress' not in s
+          assert 'levelup-ia-classic-v1' in s
+          Path('/tmp/ia-classic-child.js').write_text(s.split('<script>',1)[1].split('</script>',1)[0])
+          PY
+          node --check /tmp/ia-classic-child.js
+
+      - name: Test modes in rendered browser
+        run: bash qa-build.sh
