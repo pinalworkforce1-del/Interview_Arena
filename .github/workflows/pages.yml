@@ -148,6 +148,11 @@ jobs:
           print(f"Offline manifest: {len(rows)} files, {total/1024/1024:.1f} MB")
           PY
 
+      - name: Add isolated Interview Arena Classic media test
+        run: |
+          cp classic-media-test.html restored/dist/interview-arena-classic-media-test.html
+          test -f restored/dist/interview-arena-classic-media-test.html
+
       - name: Configure Pages
         uses: actions/configure-pages@v5
       - name: Upload static site
